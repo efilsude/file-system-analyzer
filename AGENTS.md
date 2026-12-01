@@ -1,785 +1,388 @@
-# AGENTS.md
-# FILE SYSTEM EXPLORER & DISK USAGE ANALYZER
+# AGENTS.md — File System Explorer & Disk Usage Analyzer
 
-> This document is the single source of truth for the project.
-> Every AI coding agent and every team member MUST follow these instructions before writing, modifying, or reviewing code.
+> Single source of truth. Every team member and AI agent must read this before writing or reviewing code.
 
 ---
 
 # 1. PROJECT OVERVIEW
 
-## 1.1 Project Name
+**Türkçe ad:** Dosya Sistemi Gezgini ve Disk Kullanımı Analizcisi
 
-**File System Explorer & Disk Usage Analyzer**
+Web tabanlı **sanal** dosya sistemi yöneticisi. Dosya sistemi **General Tree** olarak modellenir. Klasör/dosya ekleme–silme–taşıma, özyinelemeli boyut hesabı, ağaç görünümü ve en büyük N dosyanın path ile listelenmesi yapılır.
 
-Türkçe: Dosya Sistemi Gezgini ve Disk Kullanımı Analizcisi
+**Amaç:** Genel ağaç, özyineleme, DFS dolaşma ve özel Min-Heap’in birlikte çalıştığını göstermek. Cilalı bir dosya yöneticisi yapmak değil.
 
-## 1.2 Project Description
+**Yasak:** Hazır ağaç kütüphanesi, `heapq`, heap yerine sorting, gerçek OS dosya sistemine erişim.
 
-This project is a web-based virtual file system management and disk usage analysis application developed for a Data Structures course.
-
-The application simulates a computer's file system using a General Tree data structure.
-
-Users can create folders and files, delete and move existing items, explore the hierarchical file structure, calculate folder sizes recursively, and identify the largest files using a custom Min-Heap implementation.
-
-The primary purpose is not just to build a file manager interface. The primary purpose is to demonstrate the practical implementation and integration of fundamental data structures and algorithms.
-
-## 1.3 Educational Objectives
-
-The project MUST demonstrate the following concepts:
-
-- General Tree
-- Tree Nodes and Parent-Child Relationships
-- Recursion
-- Depth-First Search (DFS)
-- Tree Traversal
-- Min-Heap
-- Algorithmic Time Complexity Analysis
-
-**Important:** These data structures and algorithms must be implemented explicitly by the development team. They must not be replaced with ready-made alternatives.
+**Kapsam dışı** (ekip onayı olmadan eklenmez): rename, copy, undo/redo, kalıcılık, veritabanı, authentication.
 
 ---
 
-# 2. TECHNOLOGY STACK
+# 2. TECH STACK
 
-Use the following technologies unless the team explicitly agrees to change them.
+| Alan | Teknoloji |
+|------|-----------|
+| Backend | Python 3.12+, FastAPI, Pydantic, Uvicorn |
+| Frontend | HTML5, CSS3, Vanilla JS (ES6+), Fetch API |
+| Test | Pytest + httpx |
+| Depolama | Sadece bellek içi Python nesneleri |
 
-### Backend
-- Python 3.12+
-- FastAPI
-- Pydantic
-- Uvicorn
+`requirements.txt`: `fastapi`, `uvicorn`, `pydantic`, `pytest`, `httpx`
 
-### Frontend
-- HTML5
-- CSS3
-- Vanilla JavaScript (ES6+)
-- Fetch API
+```bash
+python -m venv venv && pip install -r requirements.txt
+uvicorn backend.main:app --reload          # http://localhost:8000
+python -m pytest
+```
 
-### Testing
-- Pytest
-- Python unittest-compatible test structure
-
-### Development Tools
-- Git
-- GitHub
-- Virtual Environment (venv)
-
-### Data Storage
-- In-memory Python objects.
-- No database is required.
-- No actual disk manipulation is allowed.
-
-### Architecture
-
-The application follows a modular three-layer architecture:
-
-1. Frontend Layer: User interface and interactions.
-2. API Layer: HTTP communication and request validation.
-3. Core Layer: File system, data structures and algorithms.
+- Tek Uvicorn worker. Restart’ta state sıfırlanır.
+- FastAPI `frontend/` klasörünü static olarak sunar (CORS gerekmez).
+- Kod, yorum, commit mesajları İngilizce. UI metinleri varsayılan Türkçe (ekip karar verir).
 
 ---
 
-# 3. CORE ARCHITECTURE
+# 3. ARCHITECTURE
 
-## 3.1 General Tree
+Bağımlılık yönü tek yönlü:
 
-The entire virtual file system MUST be represented using a General Tree.
+```
+frontend → api (routes, schemas) → services → core + algorithms
+```
 
-Every file and folder is represented by a Node object.
+- `core` hiçbir şeye bağımlı değil.
+- `algorithms` sadece `core`’a (Node + traversal) bağımlı.
+- Route’lar ince: Pydantic doğrula → service çağır → exception’ı HTTP’ye map et.
 
-Each Node must contain:
-
-- id: Unique identifier.
-- name: File or folder name.
-- type: "file" or "folder".
-- size: File size in bytes.
-- parent: Reference to the parent Node.
-- children: List of child Nodes.
-
-### Node Rules
-
-1. Files cannot have children.
-2. Folders can contain multiple files and folders.
-3. Every non-root node must have exactly one parent.
-4. The root node represents the virtual disk (C:).
-5. Every node must have a unique ID.
-6. Duplicate names are not allowed within the same folder.
-7. File sizes must be non-negative integers.
-8. Folder sizes must be calculated dynamically, not stored as independent values.
-
-## 3.2 Virtual File System
-
-The FileSystem class is responsible for managing the entire tree.
-
-Required operations:
-
-- add_folder(parent_id, name)
-- add_file(parent_id, name, size)
-- delete_node(node_id)
-- move_node(node_id, target_id)
-- find_node(node_id)
-- get_root()
-
-The FileSystem class must be the central authority for modifying the tree.
-
-Other modules must not directly modify the tree's children or parent references without going through the appropriate FileSystem operation.
-
-## 3.3 Recursive Size Calculation
-
-The total size of a folder must be calculated recursively.
-
-Logic:
-
-1. If the current node is a file, return its size.
-2. If it is a folder, recursively calculate the sizes of all children.
-3. Sum the results.
-4. Return the total.
-
-Required function:
-
-calculate_size(node)
-
-Expected complexity:
-
-O(V)
-
-Where V represents the number of nodes in the relevant subtree.
-
-Folder sizes must always reflect the current state of the tree.
-
-## 3.4 Tree Traversal
-
-The project must implement Depth-First Search (DFS).
-
-Required operations:
-
-- Traverse the tree.
-- Find nodes by name.
-- Collect all files.
-- Generate a hierarchical representation of the tree.
-
-Recursive traversal is preferred where appropriate.
-
-## 3.5 Custom Min-Heap
-
-The project MUST implement its own Min-Heap class.
-
-Using Python's heapq module as the actual implementation is NOT allowed.
-
-Required methods:
-
-- __init__(capacity)
-- insert(item)
-- extract_min()
-- peek()
-- heapify_up(index)
-- heapify_down(index)
-- __len__()
-
-The heap must store a maximum of K elements, where K is the requested number of largest files.
-
-### Largest N Files Algorithm
-
-The algorithm must:
-
-1. Traverse the General Tree using DFS.
-2. Identify file nodes.
-3. Insert each file into the custom Min-Heap.
-4. If the heap exceeds its capacity, extract the minimum element.
-5. Continue until all nodes have been visited.
-6. Return the remaining files in descending size order.
-
-Expected time complexity:
-
-O(V log K)
-
-Where:
-- V = Total number of nodes.
-- K = Requested number of largest files.
-
-Special cases:
-- K must be greater than zero.
-- If fewer than K files exist, return all available files.
-- Empty file systems must be handled safely.
-- Files with equal sizes must be handled correctly.
-
----
-
-# 4. PROJECT FUNCTIONAL REQUIREMENTS
-
-The application must support the following features.
-
-## 4.1 File Management
-
-- Create folders.
-- Create files.
-- Delete files.
-- Delete folders and their entire subtrees.
-- Move files between folders.
-- Move folders between folders.
-
-## 4.2 Tree Explorer
-
-- Display the complete hierarchical structure.
-- Expand and collapse folders.
-- Display file and folder icons.
-- Display file sizes.
-- Show the selected item's information.
-- Navigate through folder paths.
-
-## 4.3 Disk Analysis
-
-- Calculate total disk usage.
-- Calculate folder sizes recursively.
-- Display the number of files.
-- Display the number of folders.
-- List the largest N files.
-- Display each file's full path.
-- Display folder sizes.
-
-## 4.4 Path Management
-
-Every file and folder must have a dynamically calculated full path.
-
-Example:
-
-C:/Documents/Projects/project.py
-
-Paths must reflect the current tree structure.
-
-Moving a folder must automatically change the paths of all descendants.
-
-## 4.5 User Interface
-
-The interface should provide:
-
-- Sidebar: Folder tree.
-- Main area: Selected folder contents.
-- Dashboard: Disk usage statistics.
-- Largest files section.
-- File/folder management controls.
-- Breadcrumb navigation.
-
----
-
-# 5. BUSINESS RULES AND VALIDATION
-
-The following rules are mandatory.
-
-1. The root directory cannot be deleted.
-2. The root directory cannot be moved.
-3. Files cannot contain other files or folders.
-4. Files cannot be used as destination folders.
-5. A folder cannot be moved into itself.
-6. A folder cannot be moved into any of its descendants.
-7. Duplicate names within the same folder must be rejected.
-8. Negative file sizes must be rejected.
-9. Invalid node IDs must return appropriate errors.
-10. Deleting a folder must remove all descendants.
-11. Moving a node must update both parent and child relationships.
-12. All calculated sizes must reflect the latest tree state.
-13. Empty folders must have a total size of zero.
-14. Invalid requests must not partially modify the tree.
-
-Use meaningful exceptions and error messages.
-
----
-
-# 6. DIRECTORY STRUCTURE
-
-Follow this project structure:
-
+```
 file-system-analyzer/
-
-├── AGENTS.md
-├── README.md
-├── requirements.txt
-├── .gitignore
-│
+├── AGENTS.md  README.md  requirements.txt  .gitignore
 ├── backend/
-│   ├── main.py
-│   │
-│   ├── api/
-│   │   ├── __init__.py
-│   │   ├── routes.py
-│   │   └── schemas.py
-│   │
+│   ├── __init__.py
+│   ├── main.py                 # app = create_app(...), static mount
+│   ├── api/        routes.py, schemas.py
+│   ├── services/   file_service.py   # FileSystem instance + Node→dict
 │   ├── core/
-│   │   ├── __init__.py
+│   │   ├── exceptions.py
 │   │   ├── node.py
-│   │   ├── file_system.py
-│   │   └── tree_operations.py
-│   │
-│   ├── operations/
-│   │   ├── __init__.py
-│   │   └── file_operations.py
-│   │
-│   ├── algorithms/
-│   │   ├── __init__.py
-│   │   ├── min_heap.py
-│   │   ├── disk_analyzer.py
-│   │   └── path_utils.py
-│   │
-│   └── services/
-│       └── file_service.py
-│
-├── frontend/
-│   ├── index.html
-│   │
-│   ├── css/
-│   │   └── style.css
-│   │
-│   ├── js/
-│   │   ├── api.js
-│   │   ├── tree.js
-│   │   ├── operations.js
-│   │   └── dashboard.js
-│   │
-│   └── assets/
-│
-├── tests/
-│   ├── test_node.py
-│   ├── test_tree.py
-│   ├── test_operations.py
-│   ├── test_min_heap.py
-│   └── test_disk_analyzer.py
-│
-└── docs/
-    ├── architecture.md
-    ├── algorithms.md
-    └── api_contract.md
+│   │   ├── file_system.py      # tek mutasyon noktası
+│   │   └── tree_operations.py  # DFS, size, tree view
+│   └── algorithms/
+│       ├── min_heap.py
+│       ├── disk_analyzer.py
+│       └── path_utils.py
+├── frontend/   index.html, css/style.css, js/{api,tree,operations,dashboard}.js
+├── tests/      conftest.py, test_node.py, test_tree.py, test_min_heap.py, test_disk_analyzer.py, test_api.py
+└── docs/       architecture.md, algorithms.md, api_contract.md
+```
 
-Do not introduce unnecessary folders or architectural layers.
+`backend/` ve alt klasörlerinde `__init__.py` olmalı. Bu yapıya yeni katman/klasör eklenmez.
 
 ---
 
-# 7. API CONTRACT
+# 4. DOMAIN MODEL
 
-The backend must expose the following REST endpoints.
+## 4.1 Node
 
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | /api/tree | Retrieve the complete tree |
-| POST | /api/folders | Create a folder |
-| POST | /api/files | Create a file |
-| DELETE | /api/nodes/{id} | Delete a node |
-| PUT | /api/nodes/{id}/move | Move a node |
-| GET | /api/nodes/{id}/size | Calculate node size |
-| GET | /api/nodes/{id}/path | Get full path |
-| GET | /api/analysis/largest-files?n=5 | Get largest N files |
-| GET | /api/analysis/statistics | Get disk statistics |
-| GET | /api/analysis/folders | Get folder size information |
+| Alan | Açıklama |
+|------|----------|
+| `id` | Unique int. Root = `0`. Diğerleri `FileSystem` sayacından (asla reuse yok). |
+| `name` | Root = `"C:"` |
+| `type` | `"file"` veya `"folder"` |
+| `size` | Dosya: `≥ 0` int. Klasör: her zaman `None` (boyut saklanmaz). |
+| `parent` | Parent `Node` (`None` root için) |
+| `children` | Child listesi (dosyada her zaman boş kalmalı) |
 
-### API Rules
+**Path saklanmaz.** Parent zincirinden hesaplanır → taşıma sonrası tüm alt path’ler otomatik güncellenir.  
+Format: `C:/Documents/Projects/project.py`
 
-- Use JSON for request and response bodies.
-- Validate inputs using Pydantic schemas.
-- Return meaningful HTTP status codes.
-- Use consistent response structures.
-- Do not expose internal Python objects directly.
-- Convert Node objects into JSON-serializable dictionaries.
-- Keep API routes thin. Business logic belongs in service and core modules.
+## 4.2 FileSystem
+
+Tek mutasyon noktası. Root’u sahiplenir.
+
+```python
+add_folder(parent_id: int, name: str) -> Node
+add_file(parent_id: int, name: str, size: int) -> Node
+delete_node(node_id: int) -> int          # silinen node sayısı (subtree dahil)
+move_node(node_id: int, target_id: int) -> Node
+find_node(node_id: int) -> Node           # NodeNotFoundError
+get_root() -> Node
+```
+
+İçinde `id → Node` lookup index’i tutulur (API O(1) için). Add/delete’te (subtree dahil) güncellenir; move index’i değiştirmez. Bu index alternatif ağaç değildir, sadece yardımcı yapıdır.
+
+## 4.3 Zorunlu kurallar
+
+1. Root silinemez / taşınamaz.
+2. Parent / target kontrolü:
+   - 2a. ID bulunamazsa → `NodeNotFoundError` (404)
+   - 2b. Bulunur ama klasör değilse → `InvalidOperationError` (400)
+3. Bir klasör kendisine veya kendi alt ağacına taşınamaz (target’tan root’a yürüyerek kontrol, O(H)).
+4. Aynı klasör içinde isim unique (case-sensitive). Aynı klasöre taşıma da reddedilir.
+5. İsimler önce `strip()` ile normalize edilir; saklanan değer strip edilmiş halidir. Strip sonrası boş olamaz; `/` veya `\` içeremez; `.` veya `..` olamaz. Duplicate kontrolü normalize edilmiş isim üzerinden yapılır.
+6. Dosya boyutu `int ≥ 0` (float, bool, negatif reddedilir).
+7. Klasör silinince tüm subtree silinir. Taşımada ID ve subtree korunur.
+8. Boş klasör boyutu = 0.
+9. **Atomicity:** Önce tüm validasyon, sonra mutasyon. Reddedilen istek ağacı değiştirmez.
+
+## 4.4 Exceptions
+
+| Exception | Kullanım | HTTP |
+|-----------|----------|------|
+| `FileSystemError` | Base | — |
+| `NodeNotFoundError` | Bilinmeyen id/path (kural 2a) | 404 |
+| `DuplicateNameError` | Kural 4 | 409 |
+| `InvalidOperationError` | Kurallar 1, 2b, 3, 5, 6 + geçersiz N/capacity + heap dolu/boş | 400 |
+
+- API katmanında Pydantic ile yakalanan hatalar (ör. `n < 1`) → **422**.
+- Core / algorithms’e doğrudan verilen geçersiz N → `InvalidOperationError` (**400**).
+- Core kendi validasyonunu yapar; API’ye güvenmez.
+
+---
+
+# 5. ALGORITHMS
+
+## 5.1 Traversals (`tree_operations.py`) — imzalar
+
+Recursive DFS. Hepsi Member 1’in; Member 3 bunları kullanır.
+
+```python
+dfs_preorder(node: Node) -> list[Node]          # node → children
+dfs_postorder(node: Node) -> list[Node]         # children → node
+find_by_name(node: Node, name: str) -> Node | None
+collect_files(node: Node) -> list[Node]         # sadece type=="file"
+calculate_size(node: Node) -> int               # byte; klasör için özyinelemeli toplam
+build_tree_view(node: Node) -> dict             # {id, name, type, size, children}
+```
+
+- **Preorder:** tree view, dosya toplama, isimle arama.
+- **Postorder:** boyut hesabı.
+
+## 5.2 Recursive size
+
+```text
+calculate_size(node):
+  file   → node.size          # byte (int ≥ 0)
+  folder → sum(calculate_size(child) for child in children)
+```
+
+- Boyutlar her zaman **byte** cinsinden tutulur ve döndürülür (KB/MB sadece frontend’de).
+- On-demand, asla cache’lenmez. `move_node` ID’leri ve subtree’yi korur; size cache’siz olduğu için ekstra “yeniden hesaplama” adımı gerekmez.
+- Birden fazla klasör boyutu gerektiğinde (tree view, `/analysis/folders`) **tek postorder geçiş** kullanılır. Her klasör için ayrı `calculate_size` yasak (O(V·H)).
+- Recursion zorunlu. Test derinliği ≤ 500.
+
+## 5.3 Custom Min-Heap (`min_heap.py`)
+
+```python
+class MinHeap:
+    def __init__(self, capacity: int) -> None
+    def insert(self, item: Node) -> None        # item = file Node
+    def extract_min(self) -> Node
+    def peek(self) -> Node
+    def heapify_up(self, index: int) -> None
+    def heapify_down(self, index: int) -> None
+    def __len__(self) -> int
+```
+
+- Heap’e **sadece file Node** konur (folder değil).
+- Karşılaştırma anahtarı: `(size, -id)`  
+  → küçük size önce çıkar; eşit size’da daha yeni dosya (büyük id) önce çıkar.
+- `capacity < 1` → `InvalidOperationError`.
+- Dolu heap’te `insert` / boş heap’te `extract_min`·`peek` → `InvalidOperationError`.
+- Kapasite yönetimini `largest_files` yapar.
+
+## 5.4 Largest N files (`disk_analyzer.py`)
+
+```python
+largest_files(root: Node, n: int) -> list[tuple[Node, str]]
+# her eleman: (file_node, path); sıralı: size azalan, sonra id artan
+```
+
+1. DFS ile sadece dosyaları gez.
+2. Heap’te < n eleman varsa → insert.
+3. Aksi halde dosyanın anahtarı `peek()`’ten büyükse → extract_min + insert; değilse atla.
+4. Heap’i boşalt (veya sadece final ≤ N elemanı sırala).
+5. Path’leri sadece final sonuçlar için hesapla (O(N·H)).
+
+Kenar durumlar: core’a `n < 1` → `InvalidOperationError`; dosya < n → hepsini döndür; dosya yok → `[]`.
+
+## 5.5 Diğer analiz
+
+```python
+statistics(root: Node) -> dict
+# {total_size: int, file_count: int, folder_count: int}
+# total_size = calculate_size(root); folder_count root’u SAYMAZ
+
+folder_sizes(root: Node) -> list[dict]
+# [{id, name, path, size}, ...]  tek postorder
+# root DAHİL (id=0, path="C:")
+```
+
+## 5.6 Paths (`path_utils.py`)
+
+```python
+get_path(node: Node) -> str
+# root → "C:"; diğerleri → "C:/Documents/..." 
+
+resolve_path(root: Node, path: str) -> Node
+# "C:" ve "C:/" → root; sondaki / yok sayılır
+# bilinmeyen segment → NodeNotFoundError
+```
+
+## 5.7 Complexity
+
+| İşlem | Karmaşıklık |
+|-------|-------------|
+| DFS / recursive size | O(V) |
+| Largest N | O(V log K) |
+| Heap insert / extract / peek | O(log K) / O(log K) / O(1) |
+| ID lookup | O(1) |
+| Add (duplicate check) | O(C) |
+| Delete | O(S) |
+| Move (cycle + duplicate) | O(H + C) |
+| get_path / resolve_path | O(H) / O(H·C) |
+
+V = düğüm sayısı, K = N, H = yükseklik, C = bir klasördeki çocuk sayısı, S = silinen subtree boyutu.
+
+Detaylar `docs/algorithms.md` içinde tutulur.
+
+---
+
+# 6. API CONTRACT
+
+Sadece JSON. Hata formatı: `{"detail": "<message>"}`.  
+Node objesi doğrudan dönülmez; service dict’e çevirir (klasör size’ı hesaplanmış olur).
+
+**Strict types:** `schemas.py` içinde `size`, `parent_id`, `target_id` alanları `StrictInt` olmalı (Pydantic’in `5.0` / `"5"` gibi değerleri sessizce int’e çevirmesini engeller). Core ayrıca kendi kontrolünü yapar.
+
+**Route sırası:** `/api/nodes/by-path`, `/api/nodes/{id}` route’larından **önce** tanımlanmalıdır. Aksi halde FastAPI `"by-path"` değerini id olarak parse etmeye çalışır.
+
+| Method | Endpoint | Body / Query | Response |
+|--------|----------|--------------|----------|
+| GET | `/api/tree` | — | Nested tree: `{id, name, type, size, children}` |
+| GET | `/api/nodes/by-path` | `?path=C:/a/b` | Node info |
+| GET | `/api/nodes/{id}` | — | `{id, name, type, size, path, parent_id, children?}` |
+| POST | `/api/folders` | `{parent_id, name}` | Created node (201) |
+| POST | `/api/files` | `{parent_id, name, size}` | Created node (201) |
+| DELETE | `/api/nodes/{id}` | — | `{deleted_count}` |
+| PUT | `/api/nodes/{id}/move` | `{target_id}` | Updated node + new path |
+| GET | `/api/nodes/{id}/size` | — | `{id, size}` |
+| GET | `/api/nodes/{id}/path` | — | `{id, path}` |
+| GET | `/api/analysis/largest-files` | `?n=5` (default 5, ≥1) | `[{id, name, size, path}, ...]` |
+| GET | `/api/analysis/statistics` | — | `{total_size, file_count, folder_count}` |
+| GET | `/api/analysis/folders` | — | `[{id, name, path, size}, ...]` |
+
+Tam şemalar `docs/api_contract.md`’de. Contract değişikliği ekip onayı ister.
+
+---
+
+# 7. FRONTEND
+
+Zorunlu arayüz:
+- Sol: genişletilebilir klasör ağacı (ikonlar)
+- Orta: seçili klasör içeriği + seçili öğe bilgisi
+- Breadcrumb
+- Dashboard: toplam boyut, dosya sayısı, klasör sayısı
+- En büyük N dosya listesi (N girişi + full path)
+- Ekle / sil / taşı kontrolleri
+
+Kurallar:
+1. Sadece Vanilla JS. Framework yok. HTML / CSS / JS ayrı dosyalar.
+2. Backend tek kaynak. JS’te size, path veya analiz mantığı yazılmaz (KB/MB formatı serbest).
+3. Her değişiklikten sonra API’den yeniden yükle.
+4. Loading / empty / error state’leri göster; silmeden önce onay al.
+5. Taşıma için target-folder seçici yeterli. Drag-and-drop opsiyonel.
 
 ---
 
 # 8. CODING STANDARDS
 
-Every AI coding agent MUST follow these rules.
-
-## 8.1 General Rules
-
-1. Write clean, readable and modular Python code.
-2. Follow PEP 8.
-3. Use meaningful variable and function names.
-4. Prefer type hints.
-5. Add docstrings to important classes and methods.
-6. Avoid unnecessary abstractions.
-7. Avoid duplicated code.
-8. Keep functions focused on a single responsibility.
-9. Handle exceptions explicitly.
-10. Never silently ignore errors.
-
-## 8.2 Data Structure Rules
-
-1. Implement General Tree manually.
-2. Implement Min-Heap manually.
-3. Do not use ready-made tree libraries.
-4. Do not use heapq for the largest-N algorithm.
-5. Do not use sorting as a replacement for the Min-Heap algorithm.
-6. Python lists may be used internally to store tree children and heap elements.
-7. Built-in sorting may only be used to format the final heap results.
-8. All important algorithms must be understandable and explainable by the students.
-
-## 8.3 Frontend Rules
-
-1. Use Vanilla JavaScript.
-2. Do not introduce React, Vue, Angular or other frontend frameworks without team approval.
-3. Keep HTML, CSS and JavaScript separate.
-4. Communicate with the backend through Fetch API.
-5. Do not duplicate business logic in JavaScript.
-6. The backend is the single source of truth.
-7. Handle loading, empty and error states.
-8. Avoid unnecessary dependencies.
-
-## 8.4 Architecture Rules
-
-1. Do not mix API, business logic and data structures.
-2. Keep the General Tree independent of FastAPI.
-3. Keep Min-Heap independent of the UI.
-4. Keep file system operations inside the appropriate core/service modules.
-5. Do not create multiple competing versions of the same data structure.
-6. Do not introduce a database unless explicitly approved.
-7. Do not access or modify the real operating system's files.
+1. PEP 8, type hints, önemli sınıflarda/metodlarda docstring.
+2. Küçük, tek iş yapan fonksiyonlar. Gereksiz abstraction yok.
+3. Exception’ları yutma.
+4. `children` ve heap için list kullanılabilir.
+5. Her veri yapısının tek implementasyonu.
+6. Gerçek OS dosya sistemine dokunulmaz.
+7. Kod, sorumlu öğrencinin rahatça anlatabileceği kadar basit olmalı.
 
 ---
 
-# 9. AI CODING AGENT RULES
+# 9. AI AGENT RULES
 
-This section is especially important.
-
-Every AI agent working on this project must follow these instructions.
-
-## RULE 1 — READ BEFORE CODING
-
-Before modifying anything:
-
-- Read this AGENTS.md file.
-- Inspect the existing project structure.
-- Read relevant source files.
-- Understand existing function signatures.
-- Identify dependencies and relationships.
-
-Never assume the project is empty.
-
-## RULE 2 — RESPECT MODULE OWNERSHIP
-
-The project is developed by three team members.
-
-Each member has an assigned module.
-
-AI agents must primarily work within the files assigned to their user.
-
-Do not modify another member's module without explicit permission.
-
-If a change in another module is necessary:
-
-1. Explain why the change is needed.
-2. Identify the affected files.
-3. Describe the expected impact.
-4. Ask for approval before modifying them.
-
-## RULE 3 — DO NOT REWRITE EXISTING CODE UNNECESSARILY
-
-Never rewrite an entire file just to implement a small feature.
-
-Prefer minimal, targeted changes.
-
-Preserve existing functionality.
-
-Do not remove working features unless explicitly requested.
-
-## RULE 4 — DO NOT INVENT ARCHITECTURE
-
-Do not introduce:
-
-- Unnecessary design patterns.
-- Unrequested frameworks.
-- Additional databases.
-- Unnecessary services.
-- Duplicate classes.
-- Alternative data structures.
-- Unapproved dependencies.
-
-Follow the architecture defined in this document.
-
-## RULE 5 — REAL IMPLEMENTATIONS ONLY
-
-Do not create fake implementations.
-
-Do not use placeholder functions that return hardcoded results.
-
-Do not simulate a successful operation without actually updating the General Tree.
-
-Do not generate fake disk statistics.
-
-All displayed analysis results must come from the actual virtual file system.
-
-## RULE 6 — TEST EVERYTHING
-
-After implementing a feature:
-
-- Run relevant tests.
-- Test normal cases.
-- Test edge cases.
-- Check for regressions.
-- Verify compatibility with existing modules.
-
-Never claim a feature is complete without verifying it.
-
-## RULE 7 — KEEP THE PROJECT SIMPLE
-
-This is an undergraduate Data Structures project.
-
-Code should be technically correct, understandable and explainable.
-
-Avoid overly complicated enterprise-level architecture.
-
-Do not sacrifice educational clarity for unnecessary sophistication.
-
-## RULE 8 — EXPLAIN YOUR CHANGES
-
-After every development task, provide:
-
-1. What was implemented?
-2. Which files were created?
-3. Which files were modified?
-4. What algorithms or data structures were used?
-5. Which tests were executed?
-6. Did all tests pass?
-7. Are there any remaining issues?
-
-## RULE 9 — PROTECT SHARED FILES
-
-Never modify:
-
-- AGENTS.md
-- Core API contracts
-- Shared architecture documents
-- Other members' modules
-
-without team approval.
-
-## RULE 10 — NO UNAUTHORIZED FEATURE EXPANSION
-
-Do not add features simply because they seem useful.
-
-First complete the mandatory project requirements.
-
-Optional features must be discussed and approved by the team.
+1. Önce bu dosyayı, proje yapısını ve ilgili kaynak kodu oku. Boş proje varsayma.
+2. Sadece kendi ownership alanındaki dosyalarda çalış (Bölüm 10). Paylaşılan contract / imza değişecekse önce gerekçe + etki listesi ile onay iste.
+3. Minimal değişiklik yap. Çalışan kodu ve testleri bozma / zayıflatma.
+4. Yeni framework, dependency, klasör, alternatif veri yapısı ekleme.
+5. Sahte sonuç / hardcode yok. Her şey gerçek sanal ağaçtan gelsin.
+6. İlgili testleri (normal + edge + regression) çalıştırmadan “bitti” deme.
+7. İstenmedikçe commit / push / merge yapma. `main` üzerinde çalışma.
+8. Her görev sonunda raporla: ne yapıldı, hangi dosyalar, hangi algoritmalar, test sonuçları, kalan sorunlar.
+9. **AGENTS.md paylaşılan proje sözleşmesidir.** Tüm ekip üyelerinin açık onayı olmadan değiştirilmez.
 
 ---
 
-# 10. TEAM WORKFLOW
+# 10. TEAM & GIT
 
-The project is developed remotely by three students.
+| Üye | Branch | Sahiplik |
+|-----|--------|----------|
+| 1 — Core | `feature/core-tree` | `backend/core/*`, `tests/test_node.py`, `tests/test_tree.py`, `docs/architecture.md` |
+| 2 — Backend & UI | `feature/backend-ui` | `backend/main.py`, `backend/api/`, `backend/services/`, `frontend/`, `tests/test_api.py`, `tests/conftest.py`, `docs/api_contract.md`, `README.md`, `requirements.txt`, `.gitignore` |
+| 3 — Algorithms | `feature/heap-analysis` | `backend/algorithms/*`, `tests/test_min_heap.py`, `tests/test_disk_analyzer.py`, `docs/algorithms.md` |
 
-Each member works on an independent Git branch.
+**Bağımlılık:** Phase 1’de `Node`, `FileSystem` imzaları ve exception’lar netleşip merge edilmeden diğerleri bunlara bağımlı kod yazmamalı. Member 3 heap’i bağımsız geliştirebilir.
 
-### Member 1 — Core Developer
-
-Responsible for:
-
-- backend/core/node.py
-- backend/core/file_system.py
-- backend/core/tree_operations.py
-- tests/test_node.py
-- tests/test_tree.py
-
-Primary focus:
-
-General Tree, Node management, recursive size calculation, DFS and tree operations.
-
-### Member 2 — Backend & Frontend Developer
-
-Responsible for:
-
-- backend/main.py
-- backend/api/
-- backend/services/
-- frontend/
-
-Primary focus:
-
-FastAPI integration, REST endpoints, user interface and application integration.
-
-### Member 3 — Algorithm Developer
-
-Responsible for:
-
-- backend/algorithms/min_heap.py
-- backend/algorithms/disk_analyzer.py
-- backend/algorithms/path_utils.py
-- tests/test_min_heap.py
-- tests/test_disk_analyzer.py
-
-Primary focus:
-
-Custom Min-Heap, largest-N algorithm, path generation and disk analysis.
-
-### Git Workflow
-
-Branch names:
-
-- feature/core-tree
-- feature/backend-ui
-- feature/heap-analysis
-
-Rules:
-
-1. Never commit directly to main.
-2. Create descriptive commits.
-3. Push changes to the assigned branch.
-4. Open Pull Requests.
-5. Review changes before merging.
-6. Run tests before merging.
-7. Keep main stable.
+Git: `main`’e commit yok. Anlamlı commit mesajı. PR aç → review → test → merge.
 
 ---
 
-# 11. TESTING REQUIREMENTS
+# 11. TESTING
 
-The following scenarios must be tested.
+Her modülü sahibi test eder. Zorunlu senaryolar:
 
-### General Tree
-
-- Create an empty root.
-- Add multiple folders.
-- Add files to different folders.
-- Create nested folders.
-- Verify parent-child relationships.
-- Find nodes by ID.
-
-### File Operations
-
-- Delete a file.
-- Delete a non-empty folder.
-- Move a file.
-- Move a folder.
-- Reject moving a folder into itself.
-- Reject moving a folder into its descendants.
-- Reject duplicate names.
-- Reject invalid parent IDs.
-
-### Recursion
-
-- Calculate the size of an empty folder.
-- Calculate the size of a folder containing files.
-- Calculate the size of deeply nested folders.
-- Verify size updates after adding files.
-- Verify size updates after deleting files.
-- Verify size updates after moving files.
-
-### Min-Heap
-
-- Insert elements.
-- Extract the minimum.
-- Check heap ordering.
-- Test capacity restrictions.
-- Insert elements with equal sizes.
-- Handle an empty heap.
-- Handle a heap containing one element.
-
-### Disk Analysis
-
-- Find the largest 1 file.
-- Find the largest 5 files.
-- Request more files than actually exist.
-- Test an empty file system.
-- Verify file paths.
-- Verify folder sizes.
-- Compare results with an independent test oracle.
+- **Tree:** boş root, iç içe klasör, farklı klasörlerde dosya, parent–child doğru, ID index tutarlılığı.
+- **Operations:** dosya sil, dolu klasör sil (index’ten de silinsin), dosya/klasör taşı, taşımadan sonra path’ler, reddetme durumları (self/descendant move, duplicate, root, invalid name/size, file’a taşıma). Red sonrası ağaç değişmemeli.
+- **Size:** boş klasör = 0, dosyalı klasör, derin ağaç, add/delete/move sonrası güncelleme.
+- **Min-Heap:** insert, extract, sıra, capacity (`capacity < 1` reddedilir), eşit key, boş heap, tek eleman.
+- **Analysis:** N=1 ve N=5, N > dosya sayısı, dosya yok, geçersiz N, eşit size, doğru path’ler, statistics + folder_sizes. Sonuçlar bağımsız oracle (tüm dosyaları topla → sırala → top N) ile karşılaştırılmalı.
+- **Paths:** get_path ↔ resolve_path round-trip, bilinmeyen path → hata.
+- **API:** her endpoint success + Section 4.4 hata kodları.
 
 ---
 
-# 12. PERFORMANCE AND COMPLEXITY
+# 12. PHASES & DEFINITION OF DONE
 
-The following complexity targets must be documented.
+1. **Foundation** — klasör yapısı, Node, exceptions, FileSystem iskeleti + imzalar
+2. **Core** — add/delete/move, traversal, size, path + Min-Heap (paralel)
+3. **Analysis** — largest-N, statistics, folder_sizes
+4. **API & UI** — endpoint’ler, ağaç gezgini, dashboard
+5. **Integration** — merge, tüm testler, tutarlılık
+6. **Delivery** — docs, ekran görüntüleri, sunum, veri yapılarının demosu
 
-| Operation | Expected Complexity |
-|---|---|
-| Recursive folder size | O(V) |
-| DFS traversal | O(V) |
-| Largest N files | O(V log K) |
-| Min-Heap insertion | O(log K) |
-| Min-Heap extract_min | O(log K) |
-| Min-Heap peek | O(1) |
-| Path calculation | O(H) |
-
-Where:
-
-- V = Number of visited nodes.
-- K = Heap capacity / requested number of largest files.
-- H = Tree height.
-
-Some operations, such as node lookup using DFS, may take O(V). Do not claim constant-time lookup unless an additional index is actually implemented and maintained.
+**Done kriteri:** Mimariye uygun, gerçek operasyon yapıyor, geçersiz girdide side-effect yok, testleri geçiyor, başka modülü kırmıyor, doğru branch’te, sorumlu öğrenci anlatabiliyor. Sadece UI’da “çalışıyor gibi” görünen özellik done değildir.
 
 ---
 
-# 13. DEVELOPMENT PRIORITIES
+# 13. STARTUP DEMO DATA
 
-Development must follow this order.
+`main.py` startup’ta örnek bir ağaç yükler (UI boş açılmasın). Örnek yapı:
 
-### Phase 1 — Foundation
-- Establish project structure.
-- Create Node class.
-- Create General Tree.
-- Establish shared contracts.
+```
+C:/
+├── Documents/
+│   ├── report.pdf (2_500_000)
+│   └── notes.txt (1_200)
+├── Projects/
+│   ├── app.py (8_400)
+│   └── data/
+│       └── big.bin (50_000_000)
+└── Photos/
+    └── img.jpg (3_200_000)
+```
 
-### Phase 2 — Core Features
-- Implement file and folder operations.
-- Implement recursive size calculation.
-- Implement DFS.
-- Implement path generation.
-- Implement custom Min-Heap.
-
-### Phase 3 — Analysis
-- Implement largest-N algorithm.
-- Implement disk statistics.
-- Implement folder size analysis.
-
-### Phase 4 — API & Interface
-- Implement FastAPI endpoints.
-- Connect frontend and backend.
-- Build tree explorer.
-- Build disk analysis dashboard.
-
-### Phase 5 — Integration
-- Integrate all modules.
-- Run unit and integration tests.
-- Fix bugs.
-- Verify data consistency.
-
-### Phase 6 — Delivery
-- Complete documentation.
-- Prepare screenshots.
-- Prepare presentation.
-- Demonstrate the data structures and algorithms.
-
-Do not start optional enhancements before mandatory features work correctly.
-
----
-
-# 14. DEFINITION OF DONE
-
-A feature is considered complete only if:
-
-- Its implementation follows the architecture.
-- It performs the actual requested operation.
-- It handles invalid inputs.
-- It has appropriate tests.
-- Existing functionality still works.
-- It does not break another member's module.
-- It is committed to the correct branch.
-- Its implementation can be explained by the responsible student.
-
-A visually complete feature is NOT necessarily a technically complete feature.
-
----
-
-# 15. FINAL PROJECT PRINCIPLES
-
-Every team member and every AI coding agent must prioritize the following principles:
-
-1. Correct data structures over visual complexity.
-2. Real algorithms over hardcoded results.
-3. Modular code over monolithic implementations.
-4. Simplicity over unnecessary abstraction.
-5. Consistency over individual coding preferences.
-6. Tested functionality over unverified claims.
-7. Team compatibility over isolated implementations.
-8. Educational understanding over blind AI-generated code.
-
-**The final application must clearly demonstrate how a General Tree, Recursion, DFS and a Custom Min-Heap work together to manage and analyze a virtual file system.**
-
-This is the central purpose of the project. Every technical decision must support this goal.
+**Zorunlu kurallar:**
+- `FileSystem` modül seviyesinde global olmaz; app / service örneğine bağlıdır.
+- `main.py` modül seviyesinde `app = create_app(seed_demo=True)` tanımlar (`uvicorn backend.main:app` bunu kullanır). Testler `create_app(seed_demo=False)` çağırır.
+- İmza: `create_app(seed_demo: bool = True) -> FastAPI`. Demo yükleme: `seed_demo_data(fs: FileSystem) -> None` (sadece `add_folder` / `add_file` çağırır).
+- Demo data **sadece** `add_folder` / `add_file` üzerinden yüklenir. Ağaca doğrudan node eklemek “tek mutasyon noktası” kuralını bozar.
+- Demo data sadece giriş verisidir; analiz sonuçları (size, largest-N vb.) asla hardcode edilmez, her zaman ağaçtan hesaplanır.
+- Her test yeni bir app örneğiyle başlar. Bunun için `tests/conftest.py` fixture’ı kullanılır (Member 2 sorumluluğu).
+- API istekleri sırasında demo data tekrar eklenmez / duplicate oluşturulmaz.
