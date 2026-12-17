@@ -29,7 +29,7 @@ export function collectAllNodes(node, result = []) {
   return result;
 }
 
-function findAncestorChain(node, targetId, chain = []) {
+export function findAncestorChain(node, targetId, chain = []) {
   if (!node) return null;
   const nextChain = [...chain, node];
   if (String(node.id) === String(targetId)) {
@@ -42,6 +42,39 @@ function findAncestorChain(node, targetId, chain = []) {
     }
   }
   return null;
+}
+
+/**
+ * Expand every folder on the path from the root to the node with `targetId`.
+ *
+ * The node is located by ID in the freshly fetched tree, so a file that has
+ * been moved is revealed at its current location rather than at a stale path.
+ * Returns the ancestor chain, or null when the ID is no longer in the tree.
+ */
+export function expandAncestors(treeRoot, targetId) {
+  const chain = findAncestorChain(treeRoot, targetId);
+  if (!chain) return null;
+  for (const ancestor of chain) {
+    if (ancestor.type === "folder") {
+      expandedFolders.add(String(ancestor.id));
+    }
+  }
+  return chain;
+}
+
+/** Scroll the sidebar row of `nodeId` into view and flash it briefly. */
+export function scrollTreeNodeIntoView(nodeId) {
+  const container = document.getElementById("tree-container");
+  if (!container) return false;
+
+  const selector = `.tree-node-row[data-node-id="${CSS.escape(String(nodeId))}"]`;
+  const row = container.querySelector(selector);
+  if (!row) return false;
+
+  row.scrollIntoView({ block: "center", inline: "nearest" });
+  row.classList.add("tree-node-revealed");
+  window.setTimeout(() => row.classList.remove("tree-node-revealed"), 1600);
+  return true;
 }
 
 export function renderTreeSidebar(treeRoot, selectedId, onSelect) {
@@ -71,6 +104,7 @@ function buildTreeItem(node, selectedId, onSelect) {
 
   const row = document.createElement("div");
   row.className = "tree-node-row";
+  row.dataset.nodeId = String(node.id);
   if (String(node.id) === String(selectedId)) {
     row.classList.add("selected");
   }

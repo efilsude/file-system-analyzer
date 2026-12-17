@@ -173,6 +173,13 @@ body {
   font-weight: 600;
 }
 
+/* Flash applied when a row is revealed from the "Largest Files" table. */
+.tree-node-row.tree-node-revealed {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+  background: #fef3c7;
+}
+
 .tree-toggle {
   width: 1.1rem;
   height: 1.1rem;

@@ -10,7 +10,13 @@ import {
   formatBytes,
 } from "./api.js";
 import { bindOperations, handleDeleteNode, populateOperationSelectors } from "./operations.js";
-import { findNodeById, renderSelectedDetails, renderTreeSidebar } from "./tree.js";
+import {
+  expandAncestors,
+  findNodeById,
+  renderSelectedDetails,
+  renderTreeSidebar,
+  scrollTreeNodeIntoView,
+} from "./tree.js";
 
 const appState = {
   tree: null,
@@ -127,6 +133,46 @@ async function loadStatistics() {
   }
 }
 
+/**
+ * Reveal a file from the "Largest Files" table inside the directory tree.
+ *
+ * The tree is re-fetched first and the node is then resolved by its ID, so a
+ * file that has been moved since the table was rendered is revealed at its
+ * current location instead of the path shown in the row. Nothing on the real
+ * operating system is touched: only the virtual tree is navigated.
+ */
+async function revealFileInTree(fileId, fileName) {
+  if (!fileId) {
+    showBanner("This row has no node ID, so it cannot be located in the tree.", "error");
+    return;
+  }
+
+  try {
+    appState.tree = await fetchTree();
+    setPanelState("tree-status", null);
+  } catch (err) {
+    showBanner(err.message, "error");
+    return;
+  }
+
+  const node = findNodeById(appState.tree, fileId);
+  if (!node) {
+    showBanner(
+      `'${fileName ?? fileId}' is no longer in the virtual disk. Refreshing the analysis.`,
+      "error"
+    );
+    await Promise.all([loadStatistics(), loadLargestFiles(), loadFolderSizes()]);
+    await renderCurrentSelection();
+    return;
+  }
+
+  expandAncestors(appState.tree, fileId);
+  appState.selectedId = node.id;
+  await renderCurrentSelection();
+  scrollTreeNodeIntoView(node.id);
+  showBanner(`'${node.name}' selected in the directory tree.`, "success");
+}
+
 async function loadLargestFiles() {
   const tbody = document.getElementById("largest-files-body");
   tbody.innerHTML = "";
@@ -149,10 +195,21 @@ async function loadLargestFiles() {
         <td></td>
         <td class="monospace"></td>
         <td></td>
+        <td class="action-cell"></td>
       `;
       tr.children[1].textContent = file.name ?? "-";
       tr.children[2].textContent = file.path ?? "-";
       tr.children[3].textContent = `${formatBytes(file.size ?? 0)} (${file.size ?? 0} B)`;
+
+      const revealBtn = document.createElement("button");
+      revealBtn.type = "button";
+      revealBtn.className = "btn btn-secondary btn-small";
+      revealBtn.textContent = "Ağaçta göster";
+      revealBtn.title = "Reveal this file at its current location in the directory tree";
+      revealBtn.disabled = !file.id;
+      revealBtn.addEventListener("click", () => revealFileInTree(file.id, file.name));
+      tr.children[4].appendChild(revealBtn);
+
       tbody.appendChild(tr);
     });
   } catch (err) {
