@@ -126,6 +126,14 @@ class FileService:
         if self._file_system is None or self._calculate_size_fn is None:
             self._try_bind_core_modules()
 
+        if (
+            self._path_resolver_fn is None
+            or self._largest_files_fn is None
+            or self._statistics_fn is None
+            or self._folders_fn is None
+        ):
+            self._try_bind_algorithm_modules()
+
     def _try_bind_core_modules(self) -> None:
         """Bind Member 1 core modules if they exist and match AGENTS.md contracts."""
         if self._file_system is None:
@@ -145,6 +153,70 @@ class FileService:
                     self._calculate_size_fn = calc_fn
             except ImportError:
                 pass
+
+    def _try_bind_algorithm_modules(self) -> None:
+        """Bind Member 3 algorithm modules using Member 1's DFS traversal."""
+        try:
+            path_module = importlib.import_module("backend.algorithms.path_utils")
+            get_full_path = getattr(path_module, "get_full_path", None)
+        except ImportError:
+            get_full_path = None
+
+        if self._path_resolver_fn is None and callable(get_full_path):
+            self._path_resolver_fn = get_full_path
+
+        try:
+            ops_module = importlib.import_module("backend.core.tree_operations")
+            dfs_fn = getattr(ops_module, "dfs", None)
+            core_calc_fn = getattr(ops_module, "calculate_size", None)
+            analyzer_module = importlib.import_module("backend.algorithms.disk_analyzer")
+            largest_fn = getattr(analyzer_module, "find_largest_files", None)
+            stats_fn = getattr(analyzer_module, "calculate_disk_statistics", None)
+            folders_fn = getattr(analyzer_module, "get_folder_sizes", None)
+        except ImportError:
+            return
+
+        path_fn = self._path_resolver_fn or get_full_path
+        calc_fn = self._calculate_size_fn or core_calc_fn
+
+        if self._largest_files_fn is None and callable(dfs_fn) and callable(largest_fn) and callable(path_fn):
+            def _largest_files_adapter(root: Any, n: int) -> list[dict[str, Any]]:
+                nodes = largest_fn(dfs_fn(root), n)
+                return [
+                    {
+                        "id": str(getattr(node, "id")),
+                        "name": str(getattr(node, "name")),
+                        "size": int(getattr(node, "size", 0)),
+                        "path": str(path_fn(node)),
+                    }
+                    for node in nodes
+                ]
+
+            self._largest_files_fn = _largest_files_adapter
+
+        if self._statistics_fn is None and callable(dfs_fn) and callable(stats_fn):
+            self._statistics_fn = lambda root: stats_fn(dfs_fn(root))
+
+        if (
+            self._folders_fn is None
+            and callable(dfs_fn)
+            and callable(folders_fn)
+            and callable(calc_fn)
+            and callable(path_fn)
+        ):
+            def _folders_adapter(root: Any) -> list[dict[str, Any]]:
+                folder_pairs = folders_fn(dfs_fn(root), calc_fn)
+                return [
+                    {
+                        "id": str(getattr(folder, "id")),
+                        "name": str(getattr(folder, "name")),
+                        "path": str(path_fn(folder)),
+                        "size": int(size),
+                    }
+                    for folder, size in folder_pairs
+                ]
+
+            self._folders_fn = _folders_adapter
 
     def _require_file_system(self) -> FileSystemProtocol:
         if self._file_system is None:
@@ -171,15 +243,31 @@ class FileService:
         return node
 
     def _call_core(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-        """Invoke a core/algorithm function and translate common errors cleanly.
+        """Invoke a core/algorithm function and translate domain errors cleanly."""
+        try:
+            fs_module = importlib.import_module("backend.core.file_system")
+            core_not_found = getattr(fs_module, "NodeNotFoundError", ())
+            core_duplicate = getattr(fs_module, "DuplicateNameError", ())
+            core_invalid = getattr(fs_module, "InvalidOperationError", ())
+            core_base = getattr(fs_module, "FileSystemError", ())
+        except ImportError:
+            core_not_found = ()
+            core_duplicate = ()
+            core_invalid = ()
+            core_base = ()
 
-        Note: Once Member 1 and Member 3 define their exact exception classes,
-        this mapping should be reviewed and updated with their approval.
-        """
         try:
             return fn(*args, **kwargs)
         except ServiceError:
             raise
+        except core_not_found as exc:
+            raise NodeNotFoundError(str(exc) or "Requested node not found.") from exc
+        except core_duplicate as exc:
+            raise DuplicateNameError(str(exc) or "An item with this name already exists.") from exc
+        except core_invalid as exc:
+            raise InvalidOperationError(str(exc) or "Invalid file system operation.") from exc
+        except core_base as exc:
+            raise InvalidOperationError(str(exc) or "File system error.") from exc
         except KeyError as exc:
             raise NodeNotFoundError(str(exc) or "Requested node not found.") from exc
         except LookupError as exc:

@@ -215,9 +215,13 @@ def test_static_frontend_and_api_do_not_conflict(client: TestClient) -> None:
     assert unknown_api.json()["detail"] == "Not Found"
 
 
-def test_unintegrated_service_returns_503_gracefully() -> None:
+def test_unintegrated_service_returns_503_gracefully(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _raise_import_error(_name: str) -> Any:
+        raise ImportError("Simulated missing module")
+
+    monkeypatch.setattr("backend.services.file_service.importlib.import_module", _raise_import_error)
     service = FileService()
-    app = create_app(file_service=service)
+    app = create_app(file_service=service, seed_demo=False)
     unlinked_client = TestClient(app)
 
     res = unlinked_client.get("/api/tree")
@@ -342,3 +346,98 @@ def test_unexpected_exception_returns_controlled_500() -> None:
     body = res.json()
     assert body["error_code"] == "internal_server_error"
     assert "Unexpected crash details" not in body["detail"]
+
+
+def test_real_integration_crud_algorithms_and_paths(integration_client: TestClient) -> None:
+    docs = integration_client.post("/api/folders", json={"parent_id": "root", "name": "Docs"}).json()
+    sub = integration_client.post("/api/folders", json={"parent_id": docs["id"], "name": "Work"}).json()
+    f1 = integration_client.post(
+        "/api/files", json={"parent_id": docs["id"], "name": "small.txt", "size": 250}
+    ).json()
+    f2 = integration_client.post(
+        "/api/files", json={"parent_id": sub["id"], "name": "large.bin", "size": 4096}
+    ).json()
+
+    # Path and recursive size
+    path_res = integration_client.get(f"/api/nodes/{f2['id']}/path")
+    assert path_res.status_code == 200
+    assert path_res.json()["path"] == "C:/Docs/Work/large.bin"
+
+    size_res = integration_client.get(f"/api/nodes/{docs['id']}/size")
+    assert size_res.status_code == 200
+    assert size_res.json()["size"] == 4346
+
+    # Largest files via real MinHeap + DFS
+    largest_res = integration_client.get("/api/analysis/largest-files?n=2")
+    assert largest_res.status_code == 200
+    files = largest_res.json()["files"]
+    assert [item["name"] for item in files] == ["large.bin", "small.txt"]
+    assert files[0]["path"] == "C:/Docs/Work/large.bin"
+
+    # Statistics via real DFS
+    stats_res = integration_client.get("/api/analysis/statistics")
+    assert stats_res.status_code == 200
+    assert stats_res.json() == {
+        "total_size": 4346,
+        "file_count": 2,
+        "folder_count": 3,
+    }
+
+    # Folder sizes via real DFS + calculate_size
+    folders_res = integration_client.get("/api/analysis/folders")
+    assert folders_res.status_code == 200
+    folder_map = {item["path"]: item["size"] for item in folders_res.json()["folders"]}
+    assert folder_map["C:/"] == 4346
+    assert folder_map["C:/Docs"] == 4346
+    assert folder_map["C:/Docs/Work"] == 4096
+
+    # Move updates paths dynamically
+    move_res = integration_client.put(f"/api/nodes/{f1['id']}/move", json={"target_id": sub["id"]})
+    assert move_res.status_code == 200
+    moved_path = integration_client.get(f"/api/nodes/{f1['id']}/path")
+    assert moved_path.json()["path"] == "C:/Docs/Work/small.txt"
+
+
+def test_real_integration_core_exception_mapping(integration_client: TestClient) -> None:
+    # 404 from Core NodeNotFoundError
+    not_found = integration_client.get("/api/nodes/nonexistent/size")
+    assert not_found.status_code == 404
+    assert not_found.json()["error_code"] == "node_not_found"
+
+    # 409 from Core DuplicateNameError
+    docs = integration_client.post("/api/folders", json={"parent_id": "root", "name": "Docs"}).json()
+    dup = integration_client.post("/api/folders", json={"parent_id": "root", "name": "Docs"})
+    assert dup.status_code == 409
+    assert dup.json()["error_code"] == "duplicate_name"
+
+    # 400 from Core InvalidOperationError (move into self / delete root)
+    move_self = integration_client.put(f"/api/nodes/{docs['id']}/move", json={"target_id": docs["id"]})
+    assert move_self.status_code == 400
+    assert move_self.json()["error_code"] == "invalid_operation"
+
+    del_root = integration_client.delete("/api/nodes/root")
+    assert del_root.status_code == 400
+    assert del_root.json()["error_code"] == "invalid_operation"
+
+
+def test_startup_demo_data_is_seeded_once() -> None:
+    from backend.main import seed_demo_data
+
+    app = create_app(seed_demo=True)
+    demo_client = TestClient(app)
+
+    stats = demo_client.get("/api/analysis/statistics").json()
+    assert stats == {
+        "total_size": 55_709_600,
+        "file_count": 5,
+        "folder_count": 5,
+    }
+
+    largest = demo_client.get("/api/analysis/largest-files?n=1").json()["files"]
+    assert largest[0]["name"] == "big.bin"
+    assert largest[0]["path"] == "C:/Projects/data/big.bin"
+
+    # Calling seed_demo_data again must not duplicate existing folders
+    seed_demo_data(app.state.file_service._file_system)
+    stats_after = demo_client.get("/api/analysis/statistics").json()
+    assert stats_after == stats

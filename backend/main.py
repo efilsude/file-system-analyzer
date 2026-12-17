@@ -36,7 +36,29 @@ ERROR_STATUS_MAP: dict[type[ServiceError], int] = {
 }
 
 
-def create_app(file_service: FileService | None = None) -> FastAPI:
+def seed_demo_data(fs: object) -> None:
+    """Populate initial demo tree strictly through FileSystem mutation methods."""
+    root = fs.get_root()  # type: ignore[attr-defined]
+    if getattr(root, "children", []):
+        return
+
+    docs = fs.add_folder(root.id, "Documents")  # type: ignore[attr-defined]
+    fs.add_file(docs.id, "report.pdf", 2_500_000)  # type: ignore[attr-defined]
+    fs.add_file(docs.id, "notes.txt", 1_200)  # type: ignore[attr-defined]
+
+    projects = fs.add_folder(root.id, "Projects")  # type: ignore[attr-defined]
+    fs.add_file(projects.id, "app.py", 8_400)  # type: ignore[attr-defined]
+    data_dir = fs.add_folder(projects.id, "data")  # type: ignore[attr-defined]
+    fs.add_file(data_dir.id, "big.bin", 50_000_000)  # type: ignore[attr-defined]
+
+    photos = fs.add_folder(root.id, "Photos")  # type: ignore[attr-defined]
+    fs.add_file(photos.id, "img.jpg", 3_200_000)  # type: ignore[attr-defined]
+
+
+def create_app(
+    file_service: FileService | None = None,
+    seed_demo: bool = True,
+) -> FastAPI:
     """Create and configure the FastAPI application."""
     app = FastAPI(
         title="File System Explorer & Disk Usage Analyzer",
@@ -44,7 +66,14 @@ def create_app(file_service: FileService | None = None) -> FastAPI:
         version="1.0.0",
     )
 
-    app.state.file_service = file_service or FileService()
+    if file_service is None:
+        service = FileService()
+        if seed_demo and service._file_system is not None:
+            seed_demo_data(service._file_system)
+    else:
+        service = file_service
+
+    app.state.file_service = service
 
     # Register API routes first so static routes never conflict with /api/*.
     app.include_router(api_router)
@@ -93,4 +122,4 @@ def create_app(file_service: FileService | None = None) -> FastAPI:
     return app
 
 
-app = create_app()
+app = create_app(seed_demo=True)
