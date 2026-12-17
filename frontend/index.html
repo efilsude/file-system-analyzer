@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>File System Explorer &amp; Disk Usage Analyzer</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-title">
+      <h1>File System Explorer &amp; Disk Usage Analyzer</h1>
+      <p class="subtitle">Virtual File System &bull; General Tree, DFS, Recursion &amp; Custom Min-Heap</p>
+    </div>
+    <div class="header-actions">
+      <button id="refresh-all-btn" type="button" class="btn btn-secondary">Refresh All</button>
+    </div>
+  </header>
+
+  <div id="status-banner" class="status-banner hidden" role="alert">
+    <span id="status-banner-text"></span>
+    <button id="status-banner-close" type="button" class="banner-close" aria-label="Dismiss">&times;</button>
+  </div>
+
+  <div class="app-layout">
+    <!-- Sidebar: Folder & File Tree Explorer -->
+    <aside class="sidebar">
+      <div class="panel-header">
+        <h2>Directory Tree</h2>
+      </div>
+      <div id="tree-status" class="state-message hidden"></div>
+      <div id="tree-container" class="tree-container"></div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-content">
+      <!-- Breadcrumb & Selected Item Info -->
+      <section class="card">
+        <div class="breadcrumb-row">
+          <nav id="breadcrumb-nav" class="breadcrumb" aria-label="Breadcrumb"></nav>
+          <span id="backend-path-badge" class="path-badge" title="Dynamically computed backend path">Path: -</span>
+        </div>
+
+        <div id="selected-info" class="selected-info">
+          <div class="info-item">
+            <span class="info-label">Selected</span>
+            <span id="selected-name" class="info-value">-</span>
+          </div>
+          <div class="info-item">
+            <span class="info-label">Type</span>
+            <span id="selected-type" class="info-value">-</span>
+          </div>
+          <div class="info-item">
+            <span class="info-label">Size</span>
+            <span id="selected-size" class="info-value">-</span>
+          </div>
+          <div class="info-item">
+            <span class="info-label">ID</span>
+            <span id="selected-id" class="info-value monospace">-</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- File & Folder Operations -->
+      <section class="card">
+        <h2>File &amp; Folder Operations</h2>
+        <div class="operations-grid">
+          <form id="create-folder-form" class="op-form">
+            <h3>Create Folder</h3>
+            <label for="folder-name-input">Folder Name</label>
+            <input id="folder-name-input" type="text" placeholder="e.g. Documents" required />
+            <button type="submit" class="btn btn-primary">Add Folder</button>
+          </form>
+
+          <form id="create-file-form" class="op-form">
+            <h3>Create File</h3>
+            <label for="file-name-input">File Name</label>
+            <input id="file-name-input" type="text" placeholder="e.g. report.pdf" required />
+            <label for="file-size-input">Size (bytes)</label>
+            <input id="file-size-input" type="number" min="0" step="1" placeholder="e.g. 2048" required />
+            <button type="submit" class="btn btn-primary">Add File</button>
+          </form>
+
+          <form id="move-node-form" class="op-form">
+            <h3>Move Item</h3>
+            <label for="move-source-select">Item to Move</label>
+            <select id="move-source-select" required></select>
+            <label for="move-target-select">Target Folder</label>
+            <select id="move-target-select" required></select>
+            <button type="submit" class="btn btn-secondary">Move Selected</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Selected Folder Contents -->
+      <section class="card">
+        <div class="panel-header">
+          <h2 id="contents-heading">Folder Contents</h2>
+        </div>
+        <div id="contents-status" class="state-message hidden"></div>
+        <div class="table-wrapper">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Type</th>
+                <th>Size</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="folder-contents-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Disk Usage Analysis Dashboard -->
+      <section class="card">
+        <div class="panel-header">
+          <h2>Disk Usage Dashboard</h2>
+        </div>
+
+        <div id="stats-status" class="state-message hidden"></div>
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span class="stat-label">Total Disk Usage</span>
+            <span id="stat-total-size" class="stat-value">-</span>
+            <span id="stat-total-bytes" class="stat-sub">-</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Total Files</span>
+            <span id="stat-file-count" class="stat-value">-</span>
+            <span class="stat-sub">File nodes in tree</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Total Folders</span>
+            <span id="stat-folder-count" class="stat-value">-</span>
+            <span id="stat-folder-sub" class="stat-sub">Folder nodes in tree</span>
+          </div>
+        </div>
+
+        <div class="analysis-grid">
+          <!-- Largest N Files -->
+          <div class="analysis-panel">
+            <div class="panel-header">
+              <h3>Largest Files</h3>
+              <form id="largest-n-form" class="inline-form">
+                <label for="largest-n-input">N:</label>
+                <input id="largest-n-input" type="number" min="1" max="100" value="5" />
+                <button type="submit" class="btn btn-small">Update</button>
+              </form>
+            </div>
+            <div id="largest-files-status" class="state-message hidden"></div>
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Name</th>
+                    <th>Path</th>
+                    <th>Size</th>
+                  </tr>
+                </thead>
+                <tbody id="largest-files-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Folder Sizes -->
+          <div class="analysis-panel">
+            <div class="panel-header">
+              <h3>Folder Sizes</h3>
+            </div>
+            <div id="folder-sizes-status" class="state-message hidden"></div>
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Folder</th>
+                    <th>Path</th>
+                    <th>Size</th>
+                  </tr>
+                </thead>
+                <tbody id="folder-sizes-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="/js/dashboard.js"></script>
+</body>
+</html>
